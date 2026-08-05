@@ -1,0 +1,37 @@
+name: Build And Upload Extension Zip Via Artifact
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Type check
+        run: pnpm type-check
+        continue-on-error: true
+
+      - name: Build extension
+        run: pnpm build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MCP-SuperAssistant-0.6.1
+          path: dist/*
+          if-no-files-found: error
