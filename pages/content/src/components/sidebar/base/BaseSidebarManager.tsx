@@ -39,6 +39,7 @@ export abstract class BaseSidebarManager {
   protected _isPushContentMode: boolean = false;
   private _initializationPromise: Promise<void> | null = null;
   private _isInitialized = false;
+  private pushContentTarget: HTMLElement | null = null;
 
   constructor(siteType: SiteType) {
     this.siteType = siteType;
@@ -93,6 +94,44 @@ export abstract class BaseSidebarManager {
     return true;
   }
 
+
+  private findPushContentTarget(): HTMLElement | null {
+    const explicit = document.querySelector<HTMLElement>(
+      '#__next, [data-testid="app-shell"], [data-testid="app-shell-root"], #root',
+    );
+    if (explicit && explicit !== this.shadowHost) return explicit;
+
+    const candidates = Array.from(document.body.children).filter(
+      (element): element is HTMLElement =>
+        element instanceof HTMLElement &&
+        element !== this.shadowHost &&
+        element.id !== 'mcp-sidebar-shadow-host' &&
+        !['SCRIPT', 'STYLE', 'LINK'].includes(element.tagName),
+    );
+
+    return candidates.find(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width >= window.innerWidth * 0.6 && rect.height >= window.innerHeight * 0.5;
+    }) || null;
+  }
+
+  private applyPushContentTarget(): void {
+    const target = this.findPushContentTarget();
+    if (this.pushContentTarget && this.pushContentTarget !== target) {
+      this.pushContentTarget.classList.remove('mcp-push-content-target');
+    }
+    this.pushContentTarget = target;
+    this.pushContentTarget?.classList.add('mcp-push-content-target');
+  }
+
+  private clearPushContentTarget(): void {
+    this.pushContentTarget?.classList.remove('mcp-push-content-target');
+    this.pushContentTarget = null;
+    document.querySelectorAll<HTMLElement>('.mcp-push-content-target').forEach(element => {
+      element.classList.remove('mcp-push-content-target');
+    });
+  }
+
   /**
    * Set push content mode
    * This is the single source of truth for push mode functionality
@@ -123,6 +162,7 @@ export abstract class BaseSidebarManager {
 
       // Add classes to HTML root for CSS-based layout adjustments
       document.documentElement.classList.add('push-mode-enabled');
+      this.applyPushContentTarget();
 
       // Add collapsed state class if needed
       if (isCollapsed) {
@@ -167,6 +207,7 @@ export abstract class BaseSidebarManager {
 
       // Remove push mode classes when disabled
       document.documentElement.classList.remove('push-mode-enabled', 'sidebar-collapsed', 'push-mode-transform');
+      this.clearPushContentTarget();
     }
 
     // Ensure push mode styles are in the document
@@ -229,6 +270,7 @@ export abstract class BaseSidebarManager {
     document.documentElement.style.removeProperty('width');
     document.documentElement.style.removeProperty('min-height');
     document.documentElement.classList.remove('push-mode-enabled', 'sidebar-collapsed');
+    this.clearPushContentTarget();
   }
 
   /**
@@ -260,6 +302,18 @@ export abstract class BaseSidebarManager {
           margin-right: 0 !important;
         }
         
+        /* Shrink the actual site application root. Modern ChatGPT keeps a
+           full-width application shell, so changing html alone is often invisible. */
+        html.push-mode-enabled .mcp-push-content-target {
+          width: calc(100vw - var(--sidebar-width-mcp, 320px)) !important;
+          max-width: calc(100vw - var(--sidebar-width-mcp, 320px)) !important;
+          min-width: 0 !important;
+          margin-right: var(--sidebar-width-mcp, 320px) !important;
+          box-sizing: border-box !important;
+          overflow-x: hidden !important;
+          transition: width 0.25s ease, max-width 0.25s ease, margin-right 0.25s ease !important;
+        }
+
         /* Ensure body also respects the new layout */
         html.push-mode-enabled body {
           margin-right: 0 !important;

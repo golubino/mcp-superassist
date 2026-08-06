@@ -23,7 +23,7 @@ export async function initializeAllServices(): Promise<void> {
   try {
     // Initialize automation service
     const { initializeAutomationService } = await import('./automation.service');
-    initializeAutomationService();
+    await initializeAutomationService();
     
     logger.debug('[Services] All services initialized successfully');
   } catch (error) {

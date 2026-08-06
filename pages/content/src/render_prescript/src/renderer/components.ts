@@ -4,7 +4,7 @@ import { CONFIG } from '../core/config';
 import { safelySetContent } from '../utils/index';
 import { storeExecutedFunction, generateContentSignature, getExecutionContextId } from '../mcpexecute/storage';
 import { checkAndDisplayFunctionHistory, createHistoryPanel, updateHistoryPanel } from './functionHistory';
-import { extractJSONParameters, stripLanguageTags, extractCleanContent } from '../parser/jsonFunctionParser';
+import { extractJSONParameters, extractJSONFunctionInfo, extractCleanContent } from '../parser/jsonFunctionParser';
 import { createLogger } from '@extension/shared/lib/logger';
 
 // Add type declarations for the global adapter and mcpClient access
@@ -579,45 +579,31 @@ export const smoothlyUpdateBlockContent = (
  * @param blockDiv Function block div container
  * @param rawContent Raw XML content containing the function call
  */
-export const addExecuteButton = (blockDiv: HTMLDivElement, rawContent: string): void => {
+export const addExecuteButton = (blockDiv: HTMLDivElement, rawContent: string): boolean => {
   // Check for existing execute button to avoid duplicates
   if (blockDiv.querySelector('.execute-button')) {
-    return;
+    return true;
   }
 
-  // Detect format and extract function name and parameters
+  // ChatGPT live DOM often concatenates JSONL objects without newline
+  // separators. Use the shared bracket-aware parser instead of splitting
+  // raw text by lines; otherwise the card renders but the Run button is lost
+  // until a full page reload normalizes the DOM.
   const isJSON = rawContent.includes('"type"') && rawContent.includes('function_call');
-  const functionName = extractFunctionName(rawContent);
+  const jsonInfo = isJSON ? extractJSONFunctionInfo(rawContent) : null;
+  const functionName = jsonInfo?.functionName || extractFunctionName(rawContent);
 
   let parameters: Record<string, any>;
   let callId: string;
 
   if (isJSON) {
-    // Extract JSON parameters
     parameters = extractJSONParameters(rawContent);
 
     if (CONFIG.debug) {
       logger.debug('[Execute Button] Extracted JSON parameters:', parameters);
     }
 
-    // Extract call_id from JSON
-    const lines = rawContent.split('\n');
-    let extractedCallId: string | null = null;
-    for (const line of lines) {
-      try {
-        const trimmed = stripLanguageTags(line);
-        if (!trimmed) continue;
-
-        const parsed = JSON.parse(trimmed);
-        if (parsed.type === 'function_call_start' && parsed.call_id) {
-          extractedCallId = parsed.call_id.toString();
-          break;
-        }
-      } catch (e) {
-        // Skip invalid lines
-      }
-    }
-    callId = extractedCallId || `call-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    callId = jsonInfo?.callId || `call-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
   } else {
     // XML format
     parameters = extractFunctionParameters(rawContent);
@@ -636,7 +622,7 @@ export const addExecuteButton = (blockDiv: HTMLDivElement, rawContent: string): 
     if (CONFIG.debug) {
       logger.debug('[Execute Button] No function name found, skipping button');
     }
-    return;
+    return false;
   }
 
   if (CONFIG.debug) {
@@ -813,6 +799,7 @@ export const addExecuteButton = (blockDiv: HTMLDivElement, rawContent: string): 
 
   // Check for previous executions efficiently
   checkAndDisplayFunctionHistory(blockDiv, functionName, callId, contentSignature);
+  return true;
 };
 
 /**
@@ -822,26 +809,10 @@ export const addExecuteButton = (blockDiv: HTMLDivElement, rawContent: string): 
  * @returns The function name or null if not found
  */
 const extractFunctionName = (rawContent: string): string | null => {
-  // Check for JSON format first
-  const isJSON = rawContent.includes('"type"') && rawContent.includes('function_call_start');
-
-  if (isJSON) {
-    // Extract from JSON format
-    const lines = rawContent.split('\n');
-    for (const line of lines) {
-      try {
-        const trimmed = stripLanguageTags(line);
-        if (!trimmed) continue;
-
-        const parsed = JSON.parse(trimmed);
-        if (parsed.type === 'function_call_start' && parsed.name) {
-          return parsed.name;
-        }
-      } catch (e) {
-        // Skip invalid JSON lines
-      }
-    }
-    return null;
+  // Reuse the shared parser. It supports ordinary JSONL, pretty-printed JSON,
+  // localized copy labels and several JSON objects concatenated on one line.
+  if (rawContent.includes('"type"') && rawContent.includes('function_call')) {
+    return extractJSONFunctionInfo(rawContent).functionName;
   }
 
   // XML format

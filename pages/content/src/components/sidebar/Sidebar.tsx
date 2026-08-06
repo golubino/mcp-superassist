@@ -684,7 +684,7 @@ const Sidebar: React.FC<SidebarProps> = ({ initialPreferences }) => {
                   className="text-slate-800 dark:text-slate-100 hover:text-slate-600 dark:hover:text-slate-300 transition-colors duration-150 no-underline"
                   aria-label="Visit MCP Super Assistant Website">
                   <Typography variant="h4" className="font-semibold">
-                    MCP SuperAssistant
+                    MCP SuperAssistant Fixed
                   </Typography>
                 </a>
                 {/* Existing icon link */}
@@ -800,15 +800,15 @@ const Sidebar: React.FC<SidebarProps> = ({ initialPreferences }) => {
                 <CardContent className="p-3 space-y-3">
                   <div className="flex items-center justify-between">
                     <Typography variant="subtitle" className="text-slate-700 dark:text-slate-300 font-medium">
-                      Push Content Mode
+                      Push Page Content (layout only)
                     </Typography>
                     <ToggleWithoutLabel
-                      label="Push Content Mode"
+                      label="Push Page Content (layout only)"
                       checked={isPushMode}
                       onChange={handlePushModeToggle}
                     />
                   </div>
-                  {/* <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between">
                     <Typography variant="subtitle" className="text-slate-700 dark:text-slate-300 font-medium">
                       Auto Submit Tool Results
                     </Typography>
@@ -817,7 +817,7 @@ const Sidebar: React.FC<SidebarProps> = ({ initialPreferences }) => {
                       checked={autoSubmit}
                       onChange={handleAutoSubmitToggle}
                     />
-                  </div> */}
+                  </div>
 
                   {/* DEBUG BUTTON - ONLY FOR DEVELOPMENT - REMOVE IN PRODUCTION */}
                   {process.env.NODE_ENV === 'development' && (

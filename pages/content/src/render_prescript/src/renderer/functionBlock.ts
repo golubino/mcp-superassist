@@ -1227,8 +1227,21 @@ export const renderFunctionCall = (block: HTMLPreElement, isProcessingRef: { cur
 
   const existingFunctionBlock = document.querySelector(`.function-block[data-block-id="${blockId}"]`);
   if (existingFunctionBlock && existingFunctionBlock.classList.contains('function-complete')) {
-    if (CONFIG.debug) logger.debug(`Skipping render for completed block ${blockId}`);
-    return false;
+    const hasRawToggle = existingFunctionBlock.querySelector('.raw-toggle') !== null;
+    const hasExecuteButton = existingFunctionBlock.querySelector('.execute-button') !== null;
+
+    // A live ChatGPT response can be marked complete before its JSONL text is
+    // normalized. Never freeze such a half-rendered card: let the next observer
+    // pass repair the missing controls. Once both controls exist, the block is
+    // stable and can be skipped safely.
+    if (hasRawToggle && hasExecuteButton) {
+      if (CONFIG.debug) logger.debug(`Skipping stable completed block ${blockId}`);
+      return false;
+    }
+
+    if (CONFIG.debug) {
+      logger.debug(`Repairing completed block ${blockId}: raw=${hasRawToggle}, execute=${hasExecuteButton}`);
+    }
   }
 
   const preExistingIncompleteBlocks = (window as any).preExistingIncompleteBlocks || new Set<string>();
@@ -1508,9 +1521,13 @@ export const renderFunctionCall = (block: HTMLPreElement, isProcessingRef: { cur
           completeParameters = extractFunctionParameters(rawContent);
         }
       }
-      addExecuteButton(buttonContainer!, rawContent);
+      const executeButtonReady = addExecuteButton(buttonContainer!, rawContent);
+      if (!executeButtonReady) {
+        logger.warn(`Run button could not be created for block ${blockId}; waiting for the next DOM pass`);
+        return true;
+      }
 
-      // Setup auto-execution
+      // Setup auto-execution only after the button exists.
       const automationState = getAutomationState();
       const autoExecuteEnabled = automationState.autoExecute;
       if (contentSignature && !executionTracker.isFunctionExecuted(callId, contentSignature, functionName)) {

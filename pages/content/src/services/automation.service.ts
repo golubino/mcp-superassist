@@ -225,6 +225,32 @@ export class AutomationService {
     return this.processingQueue;
   }
 
+  private normalizeComposerText(value: string): string {
+    return value.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * A successful DOM insertion can still be reported as false by an adapter
+   * when ChatGPT flattens line breaks. Verify the visible composer before
+   * deciding that Auto Submit must be skipped.
+   */
+  private composerContainsResult(result?: string): boolean {
+    if (!result) return false;
+
+    const input = document.querySelector<HTMLElement>(
+      '#prompt-textarea, .ProseMirror[contenteditable="true"], div[contenteditable="true"][data-id*="prompt"]',
+    );
+    if (!input) return false;
+
+    const current = this.normalizeComposerText(input.innerText || input.textContent || '');
+    const expected = this.normalizeComposerText(result);
+    if (!current || !expected) return false;
+
+    const expectedTail = expected.slice(-240);
+    const expectedHead = expected.slice(0, 120);
+    return current.includes(expectedTail) || (current.includes(expectedHead) && current.length >= Math.min(expected.length, 120));
+  }
+
   /**
    * Process results sequentially. This prevents two completed tools from
    * racing to rewrite and submit the same ChatGPT composer.
@@ -264,7 +290,13 @@ export class AutomationService {
     }
 
     // A manual Insert button dispatches an event with skipAutoInsertCheck=true.
-    // Auto Submit should still work for that already-inserted content.
+    // Auto Submit should still work for that already-inserted content. Also
+    // recover when an adapter changed the DOM but returned a false negative.
+    if (!contentReadyForSubmit && this.composerContainsResult(detail.result)) {
+      logger.warn('[AutomationService] Result is visible in composer despite a negative insertion status; enabling auto submit');
+      contentReadyForSubmit = true;
+    }
+
     if (automationState.autoSubmit && contentReadyForSubmit) {
       await this.handleAutoSubmit(detail);
     }
@@ -385,10 +417,19 @@ export class AutomationService {
           if (success) {
             logger.debug('[AutomationService] Text inserted successfully via auto insert');
             return true;
-          } else {
-            logger.warn('[AutomationService] Text insertion failed');
-            return false;
           }
+
+          // ChatGPT often normalizes the wrapper's newlines into spaces. The
+          // adapter may therefore return false even though the exact result is
+          // visibly present and the send button is active. In that case keep
+          // the automation chain alive and proceed to Auto Submit.
+          if (this.composerContainsResult(detail.result)) {
+            logger.warn('[AutomationService] Adapter reported insertion failure, but result is present in composer; continuing to auto submit');
+            return true;
+          }
+
+          logger.warn('[AutomationService] Text insertion failed and result was not found in composer');
+          return false;
         } catch (insertError) {
           logger.error('[AutomationService] Error calling insertText method:', insertError);
           logger.error('[AutomationService] insertText context info:', {

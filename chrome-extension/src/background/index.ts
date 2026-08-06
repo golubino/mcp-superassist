@@ -44,17 +44,17 @@ const logger = createLogger('BACKGROUND');
 
 const DEFAULT_SSE_URL = 'http://localhost:3006/sse';
 const DEFAULT_WEBSOCKET_URL = 'ws://localhost:3006/message';
-const DEFAULT_STREAMABLE_HTTP_URL = 'http://localhost:3006';
+const DEFAULT_STREAMABLE_HTTP_URL = 'http://localhost:3006/mcp';
 
 // Connection type management
 type ConnectionType = TransportType;
-const DEFAULT_CONNECTION_TYPE: ConnectionType = 'sse';
+const DEFAULT_CONNECTION_TYPE: ConnectionType = 'streamable-http';
 
 // Remote Config Manager
 let remoteConfigManager: RemoteConfigManager | null = null;
 
 // Background script state management with connection type support
-let serverUrl: string = DEFAULT_SSE_URL;
+let serverUrl: string = DEFAULT_STREAMABLE_HTTP_URL;
 let connectionType: ConnectionType = DEFAULT_CONNECTION_TYPE;
 let isConnected: boolean = false;
 let connectionCount: number = 0;
@@ -68,15 +68,31 @@ async function initializeServerConfig(): Promise<void> {
   try {
     const result = await chrome.storage.local.get(['mcpServerUrl', 'mcpConnectionType']);
     
-    // Load connection type first to determine default URL
-    connectionType = (result.mcpConnectionType as ConnectionType) || DEFAULT_CONNECTION_TYPE;
-    const defaultUrl = connectionType === 'websocket' 
-      ? DEFAULT_WEBSOCKET_URL 
-      : connectionType === 'streamable-http'
-        ? DEFAULT_STREAMABLE_HTTP_URL
-        : DEFAULT_SSE_URL;
-    
-    serverUrl = result.mcpServerUrl || defaultUrl;
+    // Migrate only the known legacy local defaults. Custom endpoints are preserved.
+    const storedType = result.mcpConnectionType as ConnectionType | undefined;
+    const storedUrl = result.mcpServerUrl as string | undefined;
+    const usesLegacyLocalDefault =
+      (!storedType && !storedUrl) ||
+      (storedType === 'sse' && (!storedUrl || storedUrl === DEFAULT_SSE_URL)) ||
+      (storedType === 'streamable-http' && storedUrl === 'http://localhost:3006');
+
+    if (usesLegacyLocalDefault) {
+      connectionType = DEFAULT_CONNECTION_TYPE;
+      serverUrl = DEFAULT_STREAMABLE_HTTP_URL;
+      await chrome.storage.local.set({
+        mcpServerUrl: serverUrl,
+        mcpConnectionType: connectionType,
+      });
+      logger.info('[Background] Migrated legacy local MCP settings to Streamable HTTP /mcp');
+    } else {
+      connectionType = storedType || DEFAULT_CONNECTION_TYPE;
+      const defaultUrl = connectionType === 'websocket'
+        ? DEFAULT_WEBSOCKET_URL
+        : connectionType === 'streamable-http'
+          ? DEFAULT_STREAMABLE_HTTP_URL
+          : DEFAULT_SSE_URL;
+      serverUrl = storedUrl || defaultUrl;
+    }
     isInitialized = true;
     
     logger.debug('[Background] Server config loaded from storage:', {
@@ -86,7 +102,7 @@ async function initializeServerConfig(): Promise<void> {
   } catch (error) {
     logger.warn('[Background] Failed to load server config from storage, using defaults:', error);
     connectionType = DEFAULT_CONNECTION_TYPE;
-    serverUrl = DEFAULT_SSE_URL;
+    serverUrl = DEFAULT_STREAMABLE_HTTP_URL;
     isInitialized = true;
   }
 }
@@ -814,10 +830,15 @@ async function handleMcpMessage(
 
       case 'mcp:get-server-config': {
         const stored = await chrome.storage.local.get(['mcpServerUrl', 'mcpConnectionType']);
-        const defaultUrl = connectionType === 'websocket' ? DEFAULT_WEBSOCKET_URL : DEFAULT_SSE_URL;
-        result = { 
+        const storedType = (stored.mcpConnectionType as ConnectionType | undefined) || connectionType;
+        const defaultUrl = storedType === 'websocket'
+          ? DEFAULT_WEBSOCKET_URL
+          : storedType === 'streamable-http'
+            ? DEFAULT_STREAMABLE_HTTP_URL
+            : DEFAULT_SSE_URL;
+        result = {
           uri: stored.mcpServerUrl || defaultUrl,
-          connectionType: stored.mcpConnectionType || connectionType
+          connectionType: storedType,
         };
         break;
       }
@@ -834,7 +855,11 @@ async function handleMcpMessage(
         if (!newType) {
           try {
             const url = new URL(config.uri);
-            newType = (url.protocol === 'ws:' || url.protocol === 'wss:') ? 'websocket' : 'sse';
+            newType = (url.protocol === 'ws:' || url.protocol === 'wss:')
+              ? 'websocket'
+              : url.pathname.endsWith('/sse')
+                ? 'sse'
+                : 'streamable-http';
           } catch {
             newType = connectionType; // fallback to current type
           }

@@ -34,7 +34,7 @@ const ServerStatus: React.FC<ServerStatusProps> = ({ status: initialStatus }) =>
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [lastReconnectTime, setLastReconnectTime] = useState<string>('');
   const [serverUri, setServerUri] = useState<string>(serverConfig.uri || '');
-  const [connectionType, setConnectionType] = useState<ConnectionType>(serverConfig.connectionType || 'sse');
+  const [connectionType, setConnectionType] = useState<ConnectionType>(serverConfig.connectionType || 'streamable-http');
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [hasBackgroundError, setHasBackgroundError] = useState<boolean>(false);
   const [isEditingUri, setIsEditingUri] = useState<boolean>(false);

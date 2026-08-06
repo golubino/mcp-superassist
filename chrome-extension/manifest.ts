@@ -20,14 +20,14 @@ const packageJson = JSON.parse(readFileSync('./package.json', 'utf8'));
 const manifest = {
   manifest_version: 3,
   default_locale: 'en',
-  name: 'MCP SuperAssistant',
+  name: 'MCP SuperAssistant Fixed',
   browser_specific_settings: {
     gecko: {
-      id: 'saurabh@mcpsuperassistant.ai',
+      id: 'mcp-superassistant-fixed@golubino.local',
     },
   },
   version: packageJson.version,
-  description: 'MCP SuperAssistant',
+  description: 'MCP SuperAssistant Fixed — MCP tools bridge for AI chats',
   host_permissions: [
     '*://*.perplexity.ai/*',
     '*://*.chat.openai.com/*',

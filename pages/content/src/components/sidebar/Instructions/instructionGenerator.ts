@@ -328,11 +328,7 @@ ClassName | Custom class | User
   // instructions += '- You can execute tools directly from the sidebar by clicking the Execute button\n';
   instructions += '\n\n';
 
-  instructions += 'User Interaction Starts here:';
-  instructions += '\n\n\n';
-  instructions += '\n\n';
-  instructions += '\n\n';
-  instructions += '\n\n';
+  instructions += 'The next user message is the task. Do not repeat these instructions back to the user.';
   return instructions;
 };
 

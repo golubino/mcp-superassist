@@ -165,10 +165,21 @@ export const checkForUnprocessedFunctionCalls = (): number => {
   // Process each target element
   const elements = getTargetElements();
   for (const element of elements) {
-    if (!processedElements.has(element) && !element.closest('.function-block')) {
-      const blockId =
-        element.getAttribute('data-block-id') || `block-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    if (element.closest('.function-block')) continue;
 
+    const blockId =
+      element.getAttribute('data-block-id') || `block-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    const renderedBlock = element.getAttribute('data-block-id')
+      ? document.querySelector<HTMLElement>(`.function-block[data-block-id="${blockId}"]`)
+      : null;
+    const needsControlRepair =
+      renderedBlock?.classList.contains('function-complete') === true &&
+      (renderedBlock.querySelector('.raw-toggle') === null || renderedBlock.querySelector('.execute-button') === null);
+
+    // Normal path handles new blocks. The repair path is intentionally allowed
+    // for already processed elements, because React can finalize a live code
+    // block before the Run control was created.
+    if (!processedElements.has(element) || needsControlRepair) {
       const result = renderFunctionCall(element as HTMLPreElement, { current: false });
       if (result) {
         processedCount++;

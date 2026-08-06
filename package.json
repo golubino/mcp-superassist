@@ -1,7 +1,7 @@
 {
-  "name": "mcp-superassistant",
-  "version": "0.6.1",
-  "description": "MCP SuperAssistant",
+  "name": "mcp-superassistant-fixed",
+  "version": "0.6.5",
+  "description": "MCP SuperAssistant Fixed — reliable ChatGPT MCP bridge with Streamable HTTP defaults",
   "license": "MIT",
   "private": true,
   "sideEffects": false,
@@ -17,7 +17,7 @@
     "clean": "pnpm clean:bundle && pnpm clean:turbo && pnpm clean:node_modules",
     "clean:install": "pnpm clean:node_modules && pnpm install --frozen-lockfile",
     "type-check": "turbo type-check",
-    "base-build": "pnpm clean:bundle && turbo build",
+    "base-build": "pnpm clean:bundle && turbo build --concurrency=1",
     "build": "pnpm set-global-env && pnpm base-build",
     "build:firefox": "pnpm set-global-env CLI_CEB_FIREFOX=true && pnpm base-build",
     "base-dev": "pnpm clean:bundle && turbo ready && turbo watch dev --concurrency 20",
@@ -36,7 +36,8 @@
     "copy_env": "bash bash-scripts/copy_env.sh",
     "set-global-env": "bash bash-scripts/set_global_env.sh",
     "postinstall": "pnpm build:eslint && pnpm copy_env",
-    "module-manager": "pnpm -F module-manager start"
+    "module-manager": "pnpm -F module-manager start",
+    "base-build:parallel": "pnpm clean:bundle && turbo build"
   },
   "dependencies": {
     "react": "19.1.0",

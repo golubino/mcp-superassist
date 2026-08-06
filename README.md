@@ -1,7 +1,7 @@
 
 <div align="center">
    <!-- <img src="chrome-extension/public/icon-34.png" alt="MCP SuperAssistant Logo" width="100" height="100"> -->
-   <h1>MCP SuperAssistant Chrome Extension</h1>
+   <h1>MCP SuperAssistant Fixed Extension</h1>
 </div>
 
 <p align="center">
@@ -93,7 +93,7 @@ The Model Context Protocol (MCP) is an open standard developed by Anthropic that
 - **Render Mode**: Renders Function call and Function results. 
 - **Auto-Execute Mode**: Automatically execute detected tools
 - **Auto-Submit Mode**: Automatically submit chat input after result insertion
-- **Push Content Mode**: Option to push page content instead of overlaying
+- **Push Page Content (layout only)**: Shrinks the website area so the sidebar does not cover it; it does not execute tools or submit messages
 - **Preferences Persistence**: Remembers sidebar position, size, and settings
 - **Dark/Light Mode Support**: Adapts to the AI platform's theme
 
@@ -169,10 +169,11 @@ To connect the Chrome extension to a local server for proxying connections:
 1. Start the proxy server using one of the commands above
 2. Open the MCP SuperAssistant sidebar in one of the supported AI platforms, this should show the sidebar UI
 3. Click on the server status indicator (usually showing as "Disconnected")
-4. Enter the local server URL (default: `http://localhost:3006/sse`)
+4. Enter the local server URL (default: `http://localhost:3006/mcp`)
    URL format depends on the --outputTransport method used:
    - For SSE: `http://localhost:3006/sse`
    - For Streamable HTTP: `http://localhost:3006/mcp`
+   - **Default transport in this fork:** Streamable HTTP
    - For WebSocket: `ws://localhost:3006/message`
    - Choose the appropriate transport method (SSE or Streamable HTTP or WebSocket) 
    - You can add any remote MCP server URL here as well, if it supports CORS or is proxied via this local proxy server. Try [Composio mcp](https://mcp.composio.dev/), [Zappier mcp](https://zapier.com/mcp), or [smithery](https://smithery.ai/) or any other remote MCP server.

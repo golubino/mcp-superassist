@@ -133,11 +133,10 @@ function detectTransportType(uri: string): import('./types/plugin.js').Transport
     if (url.protocol === 'ws:' || url.protocol === 'wss:') {
       return 'websocket';
     }
-    // For HTTP/HTTPS, default to SSE (traditional behavior)
-    // Users can manually select streamable-http if desired
-    return 'sse';
+    // The local proxy uses /mcp for Streamable HTTP and /sse for legacy SSE.
+    return url.pathname.endsWith('/sse') ? 'sse' : 'streamable-http';
   } catch {
-    return 'sse';
+    return 'streamable-http';
   }
 }
 

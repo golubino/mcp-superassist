@@ -224,7 +224,7 @@ const renderSystemMessageBox = (block: HTMLElement, content: string): void => {
     const config: ExpandableConfig = {
       blockId,
       className: 'system-message-container',
-      headerText: 'MCP SuperAssistant',
+      headerText: 'MCP SuperAssistant Fixed',
       expandTitle: 'Expand system message',
       collapseTitle: 'Collapse system message',
     };

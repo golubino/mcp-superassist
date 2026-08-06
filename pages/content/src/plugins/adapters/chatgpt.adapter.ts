@@ -31,7 +31,7 @@ export class ChatGPTAdapter extends BaseAdapterPlugin {
     // Primary chat input selector (ProseMirror contenteditable)
     CHAT_INPUT: '#prompt-textarea, .ProseMirror[contenteditable="true"], div[contenteditable="true"][data-id*="prompt"]',
     // Submit button selectors (multiple fallbacks)
-    SUBMIT_BUTTON: 'button[data-testid="send-button"], button[data-testid="fruitjuice-send-button"], button[aria-label*="Send" i], button[aria-label*="Отправ" i]',
+    SUBMIT_BUTTON: 'button[data-testid="send-button"], button[data-testid="fruitjuice-send-button"], button[data-testid*="send" i], button[aria-label="Send prompt"], button[aria-label="Send message"], button[aria-label*="Send" i], button[aria-label*="Отправ" i], button[title*="Send" i], button[title*="Отправ" i], form button[type="submit"]',
     // File upload related selectors
     FILE_UPLOAD_BUTTON: '#upload-file-btn, button[aria-label*="Add photos"], button[data-testid="composer-action-file-upload"] button',
     FILE_INPUT: 'input[type="file"][multiple]',
@@ -203,7 +203,14 @@ export class ChatGPTAdapter extends BaseAdapterPlugin {
   }
 
   private normalizeComposerText(value: string): string {
-    return value.replace(/\u00a0/g, ' ').replace(/\r\n/g, '\n').trim();
+    // ProseMirror/React may flatten inserted line breaks into spaces. Comparing
+    // exact newlines makes a successful visual insertion look like a failure,
+    // which prevents AutomationService from reaching Auto Submit.
+    return value
+      .replace(/\u00a0/g, ' ')
+      .replace(/\r\n/g, '\n')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   private moveCaretToEnd(element: HTMLElement): void {
@@ -334,80 +341,236 @@ export class ChatGPTAdapter extends BaseAdapterPlugin {
     }
   }
 
+  private getComposerScope(input: HTMLElement): ParentNode {
+    return (
+      input.closest('form') ||
+      input.closest('[data-testid="composer"], .composer-parent, [class*="composer"]') ||
+      document
+    );
+  }
+
+  private isVisibleButton(button: HTMLButtonElement): boolean {
+    const rect = button.getBoundingClientRect();
+    const style = window.getComputedStyle(button);
+    return (
+      button.isConnected &&
+      rect.width > 0 &&
+      rect.height > 0 &&
+      style.display !== 'none' &&
+      style.visibility !== 'hidden'
+    );
+  }
+
+  private findSubmitButton(input: HTMLElement, enabledOnly = true): HTMLButtonElement | null {
+    const scopes: ParentNode[] = [this.getComposerScope(input), document];
+    const seen = new Set<HTMLButtonElement>();
+
+    for (const scope of scopes) {
+      for (const selector of this.selectors.SUBMIT_BUTTON.split(', ')) {
+        const candidates = Array.from(scope.querySelectorAll<HTMLButtonElement>(selector.trim()));
+        for (const candidate of candidates) {
+          if (seen.has(candidate)) continue;
+          seen.add(candidate);
+
+          const ariaDisabled = candidate.getAttribute('aria-disabled') === 'true';
+          if (!this.isVisibleButton(candidate)) continue;
+          if (enabledOnly && (candidate.disabled || ariaDisabled)) continue;
+          return candidate;
+        }
+      }
+    }
+
+    // Final fallback for current ChatGPT layouts where the round send button
+    // has no stable aria-label/data-testid. Select the right-most eligible
+    // button inside the composer/form while excluding attachment/voice controls.
+    const fallbackScope = this.getComposerScope(input);
+    const excludedPattern = /(attach|upload|photo|image|file|microphone|voice|record|plus|add|mcp|stop|cancel|скреп|файл|фото|микроф|голос|добав|останов)/i;
+    const fallbackCandidates = Array.from(fallbackScope.querySelectorAll<HTMLButtonElement>('button'))
+      .filter(candidate => {
+        if (!this.isVisibleButton(candidate)) return false;
+        const ariaDisabled = candidate.getAttribute('aria-disabled') === 'true';
+        if (enabledOnly && (candidate.disabled || ariaDisabled)) return false;
+        const label = [
+          candidate.getAttribute('aria-label'),
+          candidate.getAttribute('title'),
+          candidate.getAttribute('data-testid'),
+          candidate.textContent,
+        ].filter(Boolean).join(' ');
+        return !excludedPattern.test(label);
+      })
+      .sort((left, right) => {
+        const score = (button: HTMLButtonElement): number => {
+          const label = [
+            button.getAttribute('aria-label'),
+            button.getAttribute('title'),
+            button.getAttribute('data-testid'),
+            button.textContent,
+          ].filter(Boolean).join(' ');
+          let value = 0;
+          if (button.type === 'submit') value += 1000;
+          if (/(send|submit|отправ)/i.test(label)) value += 1000;
+          value += button.getBoundingClientRect().right;
+          return value;
+        };
+        return score(right) - score(left);
+      });
+
+    return fallbackCandidates[0] || null;
+  }
+
+  private dispatchComposerRefresh(input: HTMLElement): void {
+    input.focus();
+    input.dispatchEvent(
+      new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertText',
+        data: null,
+      }),
+    );
+    input.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: 'insertText',
+        data: null,
+      }),
+    );
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  private getUserMessageCount(): number {
+    return document.querySelectorAll(
+      '[data-message-author-role="user"], [data-testid^="conversation-turn-"] [data-message-author-role="user"]',
+    ).length;
+  }
+
+  private async waitForSubmissionConfirmation(initialUserMessageCount: number): Promise<boolean> {
+    return await this.waitForCondition(() => {
+      const currentInput = this.findChatInput();
+      const currentText = this.normalizeComposerText(currentInput?.innerText || currentInput?.textContent || '');
+      const stopButtonExists = Boolean(
+        document.querySelector(
+          'button[data-testid="stop-button"], button[data-testid="fruitjuice-stop-button"], button[aria-label*="Stop" i], button[aria-label*="Останов" i]',
+        ),
+      );
+      return currentText.length === 0 || this.getUserMessageCount() > initialUserMessageCount || stopButtonExists;
+    }, 2500, 100);
+  }
+
+  private dispatchEnter(input: HTMLElement): void {
+    input.focus();
+    const eventInit: KeyboardEventInit = {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+    };
+    input.dispatchEvent(new KeyboardEvent('keydown', eventInit));
+    input.dispatchEvent(new KeyboardEvent('keypress', eventInit));
+    input.dispatchEvent(new KeyboardEvent('keyup', eventInit));
+  }
+
   /**
-   * Submit the current ChatGPT composer value. The button is polled because
-   * React enables it asynchronously after an insertion event.
+   * Submit the current ChatGPT composer value. ChatGPT changes the send button
+   * markup frequently, so submission uses a verified sequence of fallbacks:
+   * enabled button, requestSubmit(), and finally an Enter key event.
    */
   async submitForm(options?: { formElement?: HTMLFormElement }): Promise<boolean> {
     this.context.logger.debug('Attempting to submit ChatGPT chat input');
 
-    const inputBeforeSubmit = this.findChatInput();
-    const initialText = this.normalizeComposerText(
-      inputBeforeSubmit?.innerText || inputBeforeSubmit?.textContent || '',
-    );
+    let input = this.findChatInput();
+    const initialText = this.normalizeComposerText(input?.innerText || input?.textContent || '');
 
-    if (!inputBeforeSubmit || !initialText) {
+    if (!input || !initialText) {
       this.context.logger.warn('ChatGPT composer is empty; refusing to submit');
       this.emitExecutionFailed('submitForm', 'Chat input is empty');
       return false;
     }
 
-    const initialUserMessageCount = document.querySelectorAll(
-      '[data-message-author-role="user"], [data-testid^="conversation-turn-"] [data-message-author-role="user"]',
-    ).length;
+    const initialUserMessageCount = this.getUserMessageCount();
 
-    const findEnabledSubmitButton = (): HTMLButtonElement | null => {
-      for (const selector of this.selectors.SUBMIT_BUTTON.split(', ')) {
-        const candidates = Array.from(document.querySelectorAll<HTMLButtonElement>(selector.trim()));
-        const button = candidates.find(candidate => {
-          const rect = candidate.getBoundingClientRect();
-          const ariaDisabled = candidate.getAttribute('aria-disabled') === 'true';
-          return candidate.isConnected && !candidate.disabled && !ariaDisabled && rect.width > 0 && rect.height > 0;
-        });
-        if (button) return button;
+    const tryButtonClick = async (): Promise<boolean> => {
+      input = this.findChatInput(input || undefined);
+      if (!input) return false;
+
+      let button = this.findSubmitButton(input, true);
+      if (!button) {
+        this.dispatchComposerRefresh(input);
+        await this.waitForCondition(() => {
+          const current = this.findChatInput(input || undefined);
+          if (!current) return false;
+          button = this.findSubmitButton(current, true);
+          return button !== null;
+        }, 2500, 100);
       }
-      return null;
+
+      if (!button) return false;
+
+      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+      button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+      button.click();
+      return await this.waitForSubmissionConfirmation(initialUserMessageCount);
     };
 
-    let submitButton: HTMLButtonElement | null = null;
-    await this.waitForCondition(() => {
-      submitButton = findEnabledSubmitButton();
-      return submitButton !== null;
-    }, 7000, 100);
-
-    if (!submitButton) {
-      this.context.logger.error('Could not find an enabled ChatGPT submit button');
-      this.emitExecutionFailed('submitForm', 'Enabled submit button not found');
-      return false;
-    }
-
     try {
-      submitButton.click();
-
-      const submitted = await this.waitForCondition(() => {
-        const currentInput = this.findChatInput();
-        const currentText = this.normalizeComposerText(currentInput?.innerText || currentInput?.textContent || '');
-        const userMessageCount = document.querySelectorAll(
-          '[data-message-author-role="user"], [data-testid^="conversation-turn-"] [data-message-author-role="user"]',
-        ).length;
-        const stopButtonExists = Boolean(
-          document.querySelector('button[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label*="Останов" i]'),
+      if (await tryButtonClick()) {
+        this.emitExecutionCompleted(
+          'submitForm',
+          { formElement: options?.formElement?.tagName || 'auto' },
+          { success: true, method: 'send-button-click' },
         );
-        return currentText.length === 0 || userMessageCount > initialUserMessageCount || stopButtonExists;
-      }, 5000, 100);
-
-      if (!submitted) {
-        throw new Error('ChatGPT did not confirm that the message was submitted');
+        return true;
       }
 
-      this.emitExecutionCompleted(
-        'submitForm',
-        { formElement: options?.formElement?.tagName || 'unknown' },
-        { success: true, method: 'verified-submit-button-click' },
-      );
+      input = this.findChatInput(input || undefined);
+      const form = options?.formElement || input?.closest('form') || null;
+      if (form) {
+        try {
+          const submitter = input ? this.findSubmitButton(input, false) : null;
+          if (typeof form.requestSubmit === 'function') {
+            if (submitter && !submitter.disabled) {
+              form.requestSubmit(submitter);
+            } else {
+              form.requestSubmit();
+            }
+          } else {
+            form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+          }
 
-      this.context.logger.debug('ChatGPT chat input submitted and verified successfully');
-      return true;
+          if (await this.waitForSubmissionConfirmation(initialUserMessageCount)) {
+            this.emitExecutionCompleted(
+              'submitForm',
+              { formElement: form.tagName },
+              { success: true, method: 'form-request-submit' },
+            );
+            return true;
+          }
+        } catch (formError) {
+          this.context.logger.warn('ChatGPT form submission fallback failed:', formError);
+        }
+      }
+
+      input = this.findChatInput(input || undefined);
+      if (input) {
+        this.dispatchComposerRefresh(input);
+        await new Promise(resolve => setTimeout(resolve, 150));
+        this.dispatchEnter(input);
+
+        if (await this.waitForSubmissionConfirmation(initialUserMessageCount)) {
+          this.emitExecutionCompleted(
+            'submitForm',
+            { formElement: form?.tagName || 'none' },
+            { success: true, method: 'enter-key-fallback' },
+          );
+          return true;
+        }
+      }
+
+      throw new Error('ChatGPT did not accept button, form, or Enter submission');
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       this.context.logger.error(`Error submitting ChatGPT chat input: ${errorMessage}`);

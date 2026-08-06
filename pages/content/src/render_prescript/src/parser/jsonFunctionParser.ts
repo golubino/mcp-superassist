@@ -500,7 +500,8 @@ export const extractJSONFunctionInfo = (
   callId: string | null;
   description: string | null;
 } => {
-  const lines = content.split('\n');
+  const extractedObjects = extractJSONObjects(content);
+  const lines = extractedObjects.length > 0 ? extractedObjects : content.split(/\r?\n|\u2028|\u2029/);
   let functionName: string | null = null;
   let callId: string | null = null;
   let description: string | null = null;
@@ -560,9 +561,10 @@ export const extractJSONParameters = (content: string): Record<string, any> => {
     return parameters;
   }
 
-  const lines = content.split('\n');
+  const extractedObjects = extractJSONObjects(content);
+  const lines = extractedObjects.length > 0 ? extractedObjects : content.split(/\r?\n|\u2028|\u2029/);
 
-  // First pass: Extract from complete, parseable JSON lines
+  // First pass: Extract from complete, parseable JSON objects/lines
   for (const line of lines) {
     const parsed = parseJSONLine(line);
     if (!parsed) continue;
